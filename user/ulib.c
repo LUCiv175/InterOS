@@ -4,6 +4,7 @@
 #include "kernel/riscv.h"
 #include "kernel/vm.h"
 #include "user/user.h"
+#include "kernel/fs.h"
 
 //
 // wrapper so that it's OK if main() does not call exit().
@@ -77,6 +78,36 @@ gets(char *buf, int max)
     if(cc < 1)
       break;
     buf[i++] = c;
+    if(c == '\t'){
+      i--;
+      int start = i;
+      while(start>=0 && buf[start]!=' '){
+        start--;
+      }
+      start++;
+      int fd;
+      struct dirent de;
+      if((fd = open(".", O_RDONLY)) < 0){
+        continue;
+      }
+      while(read(fd, &de, sizeof(de)) == sizeof(de)){
+        if (de.inum==0)
+        {
+          continue;
+        }
+        if(memcmp(de.name, &buf[start], i-start)==0){
+          int l = i-start;
+          while(de.name[l]!='\0'){
+            buf[i] = de.name[l];
+            write(1, &buf[i], 1);
+            i++;
+            l++;
+          }
+          break;
+        }
+      }
+      close(fd);
+    }
     if(c == '\n' || c == '\r')
       break;
   }

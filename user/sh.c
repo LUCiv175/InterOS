@@ -1,8 +1,8 @@
 // Shell.
-
 #include "kernel/types.h"
 #include "user/user.h"
 #include "kernel/fcntl.h"
+#include "kernel/stat.h"
 
 // Parsed command representation
 #define EXEC  1
@@ -134,7 +134,11 @@ runcmd(struct cmd *cmd)
 int
 getcmd(char *buf, int nbuf)
 {
-  write(2, "InterOs> ", 9);
+  struct stat st;
+  
+  if(fstat(0, &st) == 0 && st.type == T_DEVICE){
+    fprintf(2, "InterOs> ");
+  }
   memset(buf, 0, nbuf);
   gets(buf, nbuf);
   if(buf[0] == 0) // EOF
@@ -168,7 +172,10 @@ main(void)
       cmd[strlen(cmd)-1] = 0;  // chop \n
       if(chdir(cmd+3) < 0)
         fprintf(2, "cannot cd %s\n", cmd+3);
-    } else {
+    } else if(cmd[0] == 'w' && cmd[1] == 'a' && cmd[2] == 'i' && cmd[3] == 't' && (cmd[4] == ' ' || cmd[4] == '\n')){
+      while(wait(0) != -1);
+    }
+    else {
       if(fork1() == 0)
         runcmd(parsecmd(cmd));
       wait(0);

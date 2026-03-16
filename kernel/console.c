@@ -47,6 +47,10 @@ struct {
   
   // input circular buffer
 #define INPUT_BUF_SIZE 128
+  char history[16][INPUT_BUF_SIZE];
+  int history_count;
+  int history_current;
+  int escape_state;
   char buf[INPUT_BUF_SIZE];
   uint r;  // Read index
   uint w;  // Write index
@@ -132,6 +136,24 @@ consoleread(int user_dst, uint64 dst, int n)
   return target - n;
 }
 
+void cleanConsole(){
+  while(cons.e != cons.w &&
+    cons.buf[(cons.e-1) % INPUT_BUF_SIZE] != '\n'){
+    cons.e--;
+    consputc(BACKSPACE);
+  }
+}
+void printCommand(){
+  int slot = cons.history_current%16;
+  int i = 0;
+  while(i<INPUT_BUF_SIZE && cons.history[slot][i]!='\0'){
+    cons.buf[cons.e++%INPUT_BUF_SIZE] = cons.history[slot][i];
+    consputc(cons.history[slot][i]);
+    i++;
+  }
+}
+
+
 //
 // the console input interrupt handler.
 // uartintr() calls this for each input character.
@@ -161,17 +183,59 @@ consoleintr(int c)
       consputc(BACKSPACE);
     }
     break;
+  case 27:
+    cons.escape_state = 1;
+    break;
+  case '[':
+    if(cons.escape_state==1){
+      cons.escape_state = 2;
+      break;
+    }
+  case 'A':
+    if(cons.escape_state==2){
+      cons.escape_state=0;
+      if(cons.history_current>0 && cons.history_count-cons.history_current < 15){
+        cons.history_current--;
+      }
+      cleanConsole();
+      printCommand();
+      break;
+    }
+  case 'B':
+    if(cons.escape_state==2){
+      cons.escape_state=0;
+      if(cons.history_count-cons.history_current > 0){
+        cons.history_current++;
+      }
+      cleanConsole();
+      if(cons.history_current<cons.history_count) printCommand();
+      break;
+    }
   default:
     if(c != 0 && cons.e-cons.r < INPUT_BUF_SIZE){
       c = (c == '\r') ? '\n' : c;
 
       // echo back to the user.
+      if(c!='\t'){
       consputc(c);
+      }
+      cons.escape_state=0;
 
       // store for consumption by consoleread().
       cons.buf[cons.e++ % INPUT_BUF_SIZE] = c;
+      
+      if(c=='\n'){
+        int slot = cons.history_count%16;
+        cons.history_count++;
+        cons.history_current = cons.history_count;
+        int j=0;
+        for(j=0; j<cons.e-1-cons.w; j++){
+          cons.history[slot][j] = cons.buf[(cons.w+j)% INPUT_BUF_SIZE];
+        }
+        cons.history[slot][j] = '\0';
+      }
 
-      if(c == '\n' || c == C('D') || cons.e-cons.r == INPUT_BUF_SIZE){
+      if(c == '\n' || c == C('D') || c=='\t' || cons.e-cons.r == INPUT_BUF_SIZE){
         // wake up consoleread() if a whole line (or end-of-file)
         // has arrived.
         cons.w = cons.e;
